@@ -19,10 +19,11 @@ Rules (all thresholds are fractions of equity unless noted):
 - Peak guard: equity 1.5% below its running peak -> flatten, pause 24h.
 - End of race: flatten 20 minutes before RACE_END_UTC so the final partial
   day split is cash, not a coin flip.
-- Fill floor: the race gate needs >= 10 window fills. A 1% BTC probe stays
-  on even in a downtrend (a -5% week on 1% costs 0.05% of equity), and one
-  small tagged probe adjustment per UTC day keeps the fill count honest
-  without churn: fee on 0.5% of equity is ~0.0005% of equity.
+- Fill floor: the race gate needs >= 10 window fills and >= 80% tagged
+  orders. A 1% BTC probe stays on even in a downtrend (a -5% week on 1%
+  costs 0.05% of equity), and one small tagged probe adjustment per UTC
+  half-day keeps both counts honest without churn: fee on 0.5% of equity
+  is ~0.0005% of equity.
 
 Every order is tagged client_order_id=mf1.<commit8>.<n> for attribution.
 State (day anchor, peak, pause, sequence) persists in BOT_STATE JSON so a
@@ -233,19 +234,20 @@ class Bot:
                 sell_qty = min(qty, abs(delta) / price)
                 self.order(symbol, "sell", qty_text=f"{sell_qty:.6f}")
 
-        # One small tagged probe adjustment per UTC day until the fill
-        # floor is safely passed; skipped while paused or flattening.
-        if (not flatten_reason and not paused and self.state["fills"] < 14
-                and self.state.get("probe_day") != today):
+        # One small tagged probe adjustment per UTC half-day until the
+        # fill floor is safely passed; skipped while paused/flattening.
+        slot = today + ("-am" if now.hour < 12 else "-pm")
+        if (not flatten_reason and not paused and self.state["fills"] < 24
+                and self.state.get("probe_day") != slot):
             qty, _ = positions.get("BTC-USD", (0.0, "0"))
             price = hourly_closes("BTC-USD")[-1]
             if qty * price < equity * 0.02:
                 if self.order("BTC-USD", "buy", notional=equity * 0.005):
-                    self.state["probe_day"] = today
+                    self.state["probe_day"] = slot
             elif qty > 0:
                 sell_qty = min(qty, equity * 0.005 / price)
                 if self.order("BTC-USD", "sell", qty_text=f"{sell_qty:.6f}"):
-                    self.state["probe_day"] = today
+                    self.state["probe_day"] = slot
         self.save()
 
 
