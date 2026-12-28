@@ -68,10 +68,19 @@ def http_json(url: str, key: str | None = None, payload: dict | None = None) -> 
         headers["Content-Type"] = "application/json"
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(url, data=data, headers=headers,
-                                 method="POST" if payload is not None else "GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode())
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        req = urllib.request.Request(url, data=data, headers=headers,
+                                     method="POST" if payload is not None else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError:
+            raise
+        except Exception as exc:  # flaky connection: retry, never guess
+            last_exc = exc
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"http failed after retries: {last_exc}")
 
 
 def ema(values: list[float], span: int) -> float:
